@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using TempBot.Infrastructure.Models;
 
 namespace TempBot.Infrastructure
@@ -8,9 +8,7 @@ namespace TempBot.Infrastructure
         public static void Create(this DbContextOptionsBuilder optionsBuilder)
         {
             optionsBuilder
-                .EnableSensitiveDataLogging()
                 .EnableServiceProviderCaching()
-                // Replace this with your sqlite .db file :) just don't forget to update the migrations
                 .UseSqlite("Data Source=database.db");
         }
     }
@@ -21,7 +19,18 @@ namespace TempBot.Infrastructure
         {
             optionsBuilder.Create();
         }
-        
+
+        // Existing
         public DbSet<GuildConfig> GuildConfigs { get; set; }
+
+        // Permissions
+        public DbSet<GuildRolePermission> GuildRolePermissions { get; set; }
+        public DbSet<GuildUserPermission> GuildUserPermissions { get; set; }
+
+        // Rules
+        public DbSet<GuildRule> GuildRules { get; set; }
+
+        // Moderation records
+        public DbSet<UserRecord> UserRecords { get; set; }
     }
 }

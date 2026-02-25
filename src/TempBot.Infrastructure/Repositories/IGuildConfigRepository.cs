@@ -1,9 +1,8 @@
-﻿using System;
 using System.Threading.Tasks;
 
 namespace TempBot.Infrastructure.Repositories
 {
-    public interface IGuildConfigsRepository : IDisposable
+    public interface IGuildConfigsRepository
     {
         Task UpdatePrefixAsync(ulong guildId, string prefix);
         Task<string> GetPrefixAsync(ulong guildId);

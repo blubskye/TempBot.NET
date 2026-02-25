@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -7,7 +7,7 @@ using Discord;
 using Discord.Commands;
 using Discord.WebSocket;
 using Discord.Addons.Hosting;
-using Discord.Addons.Interactive;
+using Fergun.Interactive;  // registered for optional paginator/selection use in modules
 
 using Microsoft.Extensions.Hosting;
 using Microsoft.EntityFrameworkCore;
@@ -20,6 +20,7 @@ using Serilog;
 using Serilog.Events;
 using TempBot.Infrastructure;
 using TempBot.Infrastructure.Models.Impl;
+using GuildPermRepo = TempBot.Infrastructure.Models.Impl.GuildPermissions;
 
 namespace TempBot
 {
@@ -27,13 +28,10 @@ namespace TempBot
     {
         public static async Task<int> RunAsync()
         {
-            // Migrate the database before even starting to login or boot
             await MigrateAsync();
-            
+
             var path = Path.Combine("logs", "log.txt");
-            
-            // Create a new logger that appends a new log file to `logs/log.txt' with the date appended to the end every 24hrs
-            // Also sends the same logs to the console
+
             Log.Logger = new LoggerConfiguration()
                 .MinimumLevel.Information()
                 .MinimumLevel.Override("Microsoft", LogEventLevel.Error)
@@ -46,8 +44,7 @@ namespace TempBot
 
             try
             {
-                // You can call Log from anywhere, it's a static property in Serilog
-                Log.Information("Starting Template Bot");
+                Log.Information("Starting TempBot");
                 await CreateDefaultBuilder().Build().RunAsync();
                 return 0;
             }
@@ -58,7 +55,7 @@ namespace TempBot
             }
             finally
             {
-                Log.CloseAndFlush();
+                await Log.CloseAndFlushAsync();
             }
         }
 
@@ -70,45 +67,60 @@ namespace TempBot
                 {
                     var configuration = new ConfigurationBuilder()
                         .SetBasePath(Directory.GetCurrentDirectory())
-                        // path, is it optional?, reload on change?
                         .AddJsonFile("appsettings.json", false, true)
                         .Build();
 
                     x.AddConfiguration(configuration);
                 })
-                .ConfigureDiscordHost((context, config) => 
+                .ConfigureServices((context, services) =>
                 {
-                    config.SocketConfig = new DiscordSocketConfig
+                    // Hosting 6.x: both AddDiscordHost and AddCommandService are IServiceCollection extensions
+                    services.AddDiscordHost((config, _) =>
                     {
-                        LogLevel = LogSeverity.Verbose,
-                        AlwaysDownloadUsers = true,
-                        MessageCacheSize = 200,
-                    };
-                    
-                    config.Token = context.Configuration["token"];
-                })
-                .UseCommandService((_, config) =>
-                {
-                    config.CaseSensitiveCommands = false;
-                    config.LogLevel = LogSeverity.Verbose;
-                    config.DefaultRunMode = RunMode.Async;
-                })
-                .ConfigureServices((_, services) =>
-                {
-                    services.AddHostedService<CommandHandler>()
-                            .AddHostedService<StartupService>();
-                    
-                    services.AddSingleton<GuildConfigs>()
-                            .AddSingleton<InteractiveService>();
-                    
-                    services.AddDbContext<TemplateBotContext>();
+                        config.SocketConfig = new DiscordSocketConfig
+                        {
+                            LogLevel = LogSeverity.Verbose,
+                            AlwaysDownloadUsers = true,
+                            MessageCacheSize = 200,
+                            // Privileged intents — enable MessageContent and Server Members
+                            // in the Discord Developer Portal under your bot's settings.
+                            GatewayIntents = GatewayIntents.AllUnprivileged
+                                           | GatewayIntents.MessageContent
+                                           | GatewayIntents.GuildMembers,
+                        };
+
+                        config.Token = context.Configuration["token"];
+                    });
+
+                    services.AddCommandService((config, _) =>
+                    {
+                        config.CaseSensitiveCommands = false;
+                        config.LogLevel = LogSeverity.Verbose;
+                        config.DefaultRunMode = RunMode.Async;
+                    });
+
+                    services
+                        .AddHostedService<CommandHandler>()
+                        .AddHostedService<StartupService>();
+
+                    // Use DbContextFactory so singleton services can safely create short-lived contexts
+                    services.AddDbContextFactory<TemplateBotContext>();
+
+                    // Singleton repositories and services
+                    services
+                        .AddSingleton<GuildConfigs>()
+                        .AddSingleton<GuildPermRepo>()
+                        .AddSingleton<GuildRules>()
+                        .AddSingleton<UserRecords>()
+                        .AddSingleton<RulesCacheService>()
+                        .AddSingleton<InteractiveService>();
                 })
                 .UseConsoleLifetime();
         }
 
         public static async Task MigrateAsync()
         {
-            var context = new TemplateBotContext();
+            await using var context = new TemplateBotContext();
             var migrations = await context.Database.GetPendingMigrationsAsync();
             if (migrations.Any())
             {

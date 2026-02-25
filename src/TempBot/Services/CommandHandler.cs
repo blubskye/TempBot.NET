@@ -1,6 +1,4 @@
-﻿using System;
-using System.Net.Sockets;
-using System.Reflection;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Discord;
@@ -17,17 +15,15 @@ namespace TempBot.Services
     public class CommandHandler : DiscordClientService
     {
         private readonly IServiceProvider _provider;
-        
         private readonly CommandService _commandService;
         private readonly GuildConfigs _guildConfigs;
         private readonly IConfiguration _config;
-        
-        public CommandHandler(DiscordSocketClient client, 
+
+        public CommandHandler(DiscordSocketClient client,
                               ILogger<DiscordClientService> logger,
                               IServiceProvider provider) : base(client, logger)
         {
             _provider = provider;
-
             _guildConfigs = provider.GetRequiredService<GuildConfigs>();
             _commandService = provider.GetRequiredService<CommandService>();
             _config = provider.GetRequiredService<IConfiguration>();
@@ -45,29 +41,22 @@ namespace TempBot.Services
         private async Task OnMessageReceivedAsync(IDeletable msg)
         {
             if (msg is not SocketUserMessage message)
-            {
                 return;
-            }
 
-            // A default prefix for if a command is executed inside DMs, cause obviously DMs don't store a guild config
+            // A default prefix for DMs; DMs don't have an associated guild config
             var prefix = "!";
-            
-            // Is the source channel from a guild? 
+
             if (message.Channel is IGuildChannel guildChannel)
             {
                 prefix = await _guildConfigs.GetPrefixAsync(guildChannel.GuildId);
                 if (string.IsNullOrWhiteSpace(prefix))
                 {
-                    // If the returned prefix from the database is null, then we update the prefix to be '!' for future use
                     prefix = "!";
                     await _guildConfigs.UpdatePrefixAsync(guildChannel.GuildId, "!");
                 }
-                
             }
-            
+
             var argPos = 0;
-            // Is the prefix '!' or @Bot? this allows you to use a string prefix, or just mention the bot so the commands can
-            // be very user friendly, this allows a user to simply type "@bot help" or "@bot" to get help
             if (!message.HasStringPrefix(prefix, ref argPos) &&
                 !message.HasMentionPrefix(Client.CurrentUser, ref argPos))
             {
@@ -77,42 +66,55 @@ namespace TempBot.Services
             var context = new SocketCommandContext(Client, message);
             await _commandService.ExecuteAsync(context, argPos, _provider);
         }
-        
-        // This method has a ton of potential
+
         private async Task OnCommandExecutedAsync(Optional<CommandInfo> command, ICommandContext context, IResult result)
         {
-            if (!result.IsSuccess)
+            if (result.IsSuccess)
+                return;
+
+            switch (result.Error)
             {
-                switch (result.Error)
-                {
-                    case CommandError.UnknownCommand:
-                        await context.Channel.SendMessageAsync("Unknown command");
-                        break;
-                    case CommandError.ParseFailed:
-                        break;
-                    case CommandError.BadArgCount:
-                        // maybe send help on bad args?
-                        break;
-                    case CommandError.ObjectNotFound:
-                        // print the exception for why?
-                        break;
-                    case CommandError.MultipleMatches:
-                        // notify the user that multiple commands with the same arguments were located? 
-                        break;
-                    case CommandError.UnmetPrecondition:
-                        // access denied?
-                        break;
-                    case CommandError.Exception:
-                        // log error?
-                        break;
-                    case CommandError.Unsuccessful:
-                        // why?
-                        break;
-                    case null:
-                        break;
-                    default:
-                        throw new ArgumentOutOfRangeException();
-                }
+                case CommandError.UnknownCommand:
+                    // Silently ignore unknown commands so the bot doesn't spam errors
+                    break;
+
+                case CommandError.BadArgCount:
+                    if (command.IsSpecified)
+                        await context.Channel.SendMessageAsync(
+                            $"Wrong number of arguments. Usage: `{command.Value.Summary}`");
+                    break;
+
+                case CommandError.ParseFailed:
+                    await context.Channel.SendMessageAsync("Could not parse the provided arguments.");
+                    break;
+
+                case CommandError.ObjectNotFound:
+                    await context.Channel.SendMessageAsync($"Could not find the specified object: {result.ErrorReason}");
+                    break;
+
+                case CommandError.MultipleMatches:
+                    await context.Channel.SendMessageAsync("Multiple matching commands found; please be more specific.");
+                    break;
+
+                case CommandError.UnmetPrecondition:
+                    await context.Channel.SendMessageAsync($"Access denied: {result.ErrorReason}");
+                    break;
+
+                case CommandError.Exception:
+                    Logger.LogError("Command '{Command}' threw an exception: {Reason}",
+                        command.IsSpecified ? command.Value.Name : "unknown", result.ErrorReason);
+                    await context.Channel.SendMessageAsync("An internal error occurred while running that command.");
+                    break;
+
+                case CommandError.Unsuccessful:
+                    await context.Channel.SendMessageAsync($"Command failed: {result.ErrorReason}");
+                    break;
+
+                case null:
+                    break;
+
+                default:
+                    throw new ArgumentOutOfRangeException();
             }
         }
     }

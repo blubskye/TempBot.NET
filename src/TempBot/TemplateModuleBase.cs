@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading.Tasks;
 
 using Serilog;
@@ -7,54 +7,29 @@ using Discord;
 using Discord.Net;
 using Discord.Commands;
 using Discord.WebSocket;
-using Discord.Addons.Interactive;
 
 namespace TempBot
 {
-    // You don't need to keep this class included, I just use it to extend functionality of InteractiveBase,
-    // InteractiveBase is a command context built on top of ModuleBase for interactive commands, I've defined
-    // a few helper methods below that you can call from any class that inherits from TemplateModuleBase
-    public abstract class TemplateModuleBase : InteractiveBase<SocketCommandContext>
+    // Base class for all command modules. Inherits from Discord.Net's ModuleBase.
+    // Fergun.Interactive is registered in DI as a singleton InteractiveService if you
+    // need paginator/selection/next-message functionality in a specific module.
+    //
+    // Helper methods for styled embeds and timed deletion are available to all modules.
+    public abstract class TemplateModuleBase : ModuleBase<SocketCommandContext>
     {
-        // Both of these methods provide some abstraction to the built in NextMessageAsync, this will 
-        // allow you to way for a user response with a timeout set in TimeSpan seconds or double
-
-        // example:
-        // 
-        // // Bot will stop waiting for a response for 10 seconds, then timeout
-        // var message = await NextMessageAsync(TimeSpan.FromSeconds(10));
-        // if (message != null)
-        // {
-        //      // You can do whatever you want with the message object                
-        //      await ReplyAsync($"Echo: {message.Contents}");        
-        // }
-        //
-
-        protected async Task<IMessage> NextMessageAsync(TimeSpan seconds)
-        {
-            return await NextMessageAsync(true, true, seconds);
-        }
-
-        protected async Task<IMessage> NextMessageAsync(double seconds)
-        {
-            return await NextMessageAsync(true, true, TimeSpan.FromSeconds(seconds));
-        }
-
-        // Useful for sending a message that you want to delete in X seconds
+        // Sends a message then deletes it after the given timespan.
         protected async Task TimedDeletionAsync(string contents, bool isTTS, Embed embed, TimeSpan timeSpan)
         {
             try
             {
                 var message = await Context.Channel.SendMessageAsync(contents, isTTS, embed);
-                // Task.Delay provides a non-blocking timer for delays, avoid using Thread.Sleep in asynchronous operations 
                 await Task.Delay(timeSpan);
                 await message.DeleteAsync();
             }
-            // Why try/catch a simple deletion of a message? I've had numerous occasions where my bot would throw when attempting to timed delete
-            // I'm entirely unsure of the cause, but I started logging it just to keep up with when it does happen, you're more than welcome to remove this
             catch (HttpException e)
             {
-                Log.Warning($"TimedDeletionAsync caught {typeof(HttpException)}\n\nMessage: {e.Message}\n\nInner Exception: {e.InnerException}");
+                Log.Warning("TimedDeletionAsync caught {ExType}\n\nMessage: {Msg}\n\nInner Exception: {Inner}",
+                    typeof(HttpException), e.Message, e.InnerException);
             }
         }
 
@@ -66,7 +41,6 @@ namespace TempBot
                     .WithSuccessColor()
                     .WithDescription(contents)
                     .SendToChannelAsync(Context.Channel);
-                
                 return;
             }
 
@@ -81,37 +55,21 @@ namespace TempBot
                     .WithErrorColor()
                     .WithDescription(contents)
                     .SendToChannelAsync(Context.Channel);
-                
                 return;
             }
 
             await Context.Channel.SendMessageAsync($"Error: {contents}", isTTS, null);
         }
 
-        protected EmbedBuilder Create(string title)
-        {
-            return DefaultEmbedBuilder.Create(title);
-        }
-
-        protected EmbedBuilder Create()
-        {
-            return DefaultEmbedBuilder.Create();
-        }
+        protected EmbedBuilder Create(string title) => DefaultEmbedBuilder.Create(title);
+        protected EmbedBuilder Create() => DefaultEmbedBuilder.Create();
     }
 
-    public static class DefaultEmbedBuilder 
+    public static class DefaultEmbedBuilder
     {
-        public static EmbedBuilder Create(string title)
-        {
-            return new EmbedBuilder().WithTitle(title);
-        }
+        public static EmbedBuilder Create(string title) => new EmbedBuilder().WithTitle(title);
+        public static EmbedBuilder Create() => new EmbedBuilder();
 
-        public static EmbedBuilder Create()
-        {
-            return new EmbedBuilder();
-        }
-
-        // Why bother with methods like this? because extensions are magic! this allows you to setup things like having a default color for embeds
         public static EmbedBuilder WithDefaultColor(this EmbedBuilder builder)
         {
             builder.WithColor(Color.Blue);

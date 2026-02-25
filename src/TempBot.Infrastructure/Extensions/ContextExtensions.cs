@@ -1,6 +1,5 @@
-﻿using System.Threading.Tasks;
+using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
-using SQLitePCL;
 using TempBot.Infrastructure.Models;
 
 namespace TempBot.Infrastructure.Extensions
@@ -26,13 +25,7 @@ namespace TempBot.Infrastructure.Extensions
 
         public static async Task<bool> GuildExistsAsync(this TemplateBotContext context, ulong guildId)
         {
-            var guild = await context.GuildConfigs.FirstOrDefaultAsync(g => g.GuildId == guildId);
-            if (guild == null)
-            {
-                return false;
-            }
-
-            return true;
+            return await context.GuildConfigs.AnyAsync(g => g.GuildId == guildId);
         }
     }
 }
